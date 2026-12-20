@@ -484,7 +484,7 @@ describe('FanChart of the family', () => {
   it('writes the partner along an arc below the root person', () => {
     expect(
       [...cell('d0').querySelectorAll('textPath')].map(t => t.textContent)
-    ).toEqual(['SP', 'GivenP'])
+    ).toEqual(['SP', 'GivenP', ''])
     // Each line runs from the left to the right, centred below the centre
     for (const line of cell('d0').querySelectorAll('.fan-line')) {
       const [x0, y0, x1, y1] = line
@@ -496,5 +496,37 @@ describe('FanChart of the family', () => {
       expect(x1 + x0).toBeCloseTo(0)
       expect(y1 - y0).toBeCloseTo(0)
     }
+  })
+
+  it('writes the years of the people before the outer ring', () => {
+    const born = (p, year) => ({
+      ...p,
+      birth_ref_index: 0,
+      extended: {...p.extended, events: [{date: {year}}]},
+    })
+    const yearsGraph = new FamilyGraph([
+      born(people[0], 1900),
+      born(people[1], 1870),
+      people[2],
+      born(people[3], 1810),
+      person('P', 'SP', {families: [fRP]}),
+      born(person('C', 'SC', {parentFamily: fRP}), 1930),
+    ])
+    const yearsChart = new FanChart()
+    yearsChart.update(layoutFan(yearsGraph, 'R', {depth: 4, family: true}), {
+      ...size,
+      yearsUntil: 3,
+    })
+    const texts = key =>
+      [
+        ...cells(yearsChart)
+          .find(element => element.__data__.key === key)
+          .querySelectorAll('text'),
+      ].map(t => t.textContent)
+    expect(texts('p')).toEqual(['SR', 'GivenR', '1900–'])
+    expect(texts('pf')).toContain('1870–')
+    // The outer ring has the names only
+    expect(texts('pfff')).toEqual(['SF3', 'GivenF3'])
+    expect(texts('d0c0')).toContain('1930–')
   })
 })

@@ -341,7 +341,9 @@ export class FanChart {
   // `interactive`, arcs have no click or hover handling or cursor. Colours
   // other than those of the colour modes come from `palette`. Arcs move and
   // change colour over `duration` milliseconds, and names are drawn once the
-  // arcs have stopped moving.
+  // arcs have stopped moving. People before the generation `yearsUntil`, and
+  // the partner and children, get a line with their years of birth and
+  // death.
   update(
     layout,
     {
@@ -354,6 +356,7 @@ export class FanChart {
       childrenLabel = '',
       familiesLabel = '',
       unknownLabel = 'Unknown',
+      yearsUntil = 0,
       palette = chartPalette,
       padding = 3,
       fit = false,
@@ -395,6 +398,7 @@ export class FanChart {
       padding,
       rotation: layout.rotation,
       unknownLabel,
+      yearsUntil,
     }
     const cells = this._joinArcs(layout, relation, duration)
     this._colorArcs(cells, {scheme, palette, duration})
@@ -698,7 +702,7 @@ function clipString(s, length, size) {
 // `rotation` as described for `layoutFan`.
 function appendNames(
   cells,
-  {nameDisplayFormat, palette, padding, rotation = 0, unknownLabel}
+  {nameDisplayFormat, palette, padding, rotation = 0, unknownLabel, yearsUntil}
 ) {
   const surnameFirst =
     nameDisplayFormat === chartNameDisplayFormat.surnameThenGiven
@@ -714,7 +718,21 @@ function appendNames(
       name: d => (d.unknown ? unknownLabel : secondName(profile(d))),
       weight: secondWeight,
     },
+    // The years as numbers, like the colour modes, without qualifiers
+    {
+      name: d => {
+        const birth = fanColorModes.birthYear.fct(d.person) ?? ''
+        const death = fanColorModes.deathYear.fct(d.person) ?? ''
+        return birth || death ? `${birth}–${death}` : ''
+      },
+      weight: 300,
+      // A bit smaller than the names
+      scale: 0.85,
+    },
   ]
+  // The number of lines of each person: the years only where they are shown
+  const lineCount = d =>
+    !d.unknown && (d.descendant || d.generation < yearsUntil) ? 3 : 2
 
   const fontSize = d => Math.min(12, (((d.y0 + d.y1) / 2) * (d.x1 - d.x0)) / 10)
   const centre = cells.filter(d => d.generation === 0)
@@ -726,7 +744,7 @@ function appendNames(
   const lineRadius = (d, i) => {
     // 0.35em below the middle of the letters
     const middle = (d.y0 + d.y1 - padding) / 2 - 0.35 * fontSize(d)
-    const offset = (i - (lines.length - 1) / 2) * 1.2 * fontSize(d)
+    const offset = (i - (lineCount(d) - 1) / 2) * 1.2 * fontSize(d)
     return lower(d) ? middle + offset : middle - offset
   }
   const point = (x, r) =>
@@ -742,24 +760,30 @@ function appendNames(
   const ancestors = cells
     .filter(d => d.generation > 0 && !d.radial)
     .filter(d => ((d.y0 + d.y1) / 2) * (d.x1 - d.x0) > 50)
-  for (const [i, {name, weight}] of lines.entries()) {
+  for (const [i, {name, weight, scale = 1}] of lines.entries()) {
+    const shown = d => i < lineCount(d)
     centre
+      .filter(shown)
       .append('text')
       .style('fill', palette.fanText)
       .attr('font-weight', weight)
-      .attr('dy', `${(i - (lines.length - 1) / 2) * 1.2}em`)
+      .attr('font-size', `${scale}em`)
+      // In ems of the names, also for a smaller line
+      .attr('dy', d => `${((i - (lineCount(d) - 1) / 2) * 1.2) / scale}em`)
       .text(d => clipString(name(d) || '', 2 * d.y1, fontSize(d)))
     ancestors
+      .filter(shown)
       .append('path')
       .attr('class', 'fan-line')
       .attr('id', d => `${d.key}-line${i}`)
       .attr('fill', 'none')
       .attr('d', d => linePath(d, i))
     ancestors
+      .filter(shown)
       .append('text')
       .style('fill', palette.fanText)
       .attr('font-weight', weight)
-      .attr('font-size', fontSize)
+      .attr('font-size', d => fontSize(d) * scale)
       // The letters hang from the line by their capital height
       .attr('dy', d => (lower(d) ? '0.7em' : 0))
       .append('textPath')
@@ -776,18 +800,21 @@ function appendNames(
   }
   appendRadialNames(
     cells.filter(d => d.radial),
-    {lines, palette, padding, rotation}
+    {lines, lineCount, palette, padding, rotation}
   )
 }
 
-// Appends the `lines` of each person along the radius of their arc, if the
-// arc is wide enough. They read outwards on the right and inwards on the
-// left, and straight down they read upwards.
-function appendRadialNames(cells, {lines, palette, padding, rotation}) {
+// Appends the first `lineCount` of the `lines` of each person along the
+// radius of their arc, if the arc is wide enough. They read outwards on the
+// right and inwards on the left, and straight down they read upwards.
+function appendRadialNames(
+  cells,
+  {lines, lineCount, palette, padding, rotation}
+) {
   const middle = d => (d.y0 + d.y1) / 2
   // The font size at which the lines fill the width of the arc
   const fontSize = d =>
-    Math.min(12, ((d.x1 - d.x0) * d.y0 - padding) / (lines.length * 1.2))
+    Math.min(12, ((d.x1 - d.x0) * d.y0 - padding) / (lineCount(d) * 1.2))
   const labels = cells.filter(d => fontSize(d) >= 5)
   // Each line runs along a radius of its own, `offset` from the middle one
   // at the middle of the ring
@@ -802,15 +829,16 @@ function appendRadialNames(cells, {lines, palette, padding, rotation}) {
       left ? ' rotate(180)' : ''
     }`
   }
-  for (const [i, {name, weight}] of lines.entries()) {
+  for (const [i, {name, weight, scale = 1}] of lines.entries()) {
     labels
+      .filter(d => i < lineCount(d))
       .append('text')
       .attr('transform', d =>
-        transform(d, (i - (lines.length - 1) / 2) * 1.2 * fontSize(d))
+        transform(d, (i - (lineCount(d) - 1) / 2) * 1.2 * fontSize(d))
       )
       .style('fill', palette.fanText)
       .attr('font-weight', weight)
-      .attr('font-size', fontSize)
+      .attr('font-size', d => fontSize(d) * scale)
       .attr('dy', '0.35em')
       .text(d =>
         clipString(name(d) || '', d.y1 - d.y0 - 2 * padding, fontSize(d))

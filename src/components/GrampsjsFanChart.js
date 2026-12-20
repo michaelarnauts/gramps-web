@@ -130,6 +130,8 @@ class GrampsjsFanChart extends GrampsjsChartBase {
       childrenLabel: this._('Children'),
       familiesLabel: this._('Families'),
       unknownLabel: this._('Unknown'),
+      // The outer ring keeps the names only
+      yearsUntil: this.depth - 1,
       duration: chartTransitionDuration(),
       bboxWidth: this.containerWidth,
       bboxHeight: this.containerHeight,
